@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 pragma solidity ^0.8.19;        
     
 contract EscrowWithDispute {
@@ -20,6 +21,7 @@ contract EscrowWithDispute {
         uint64 createdAt;
         uint64 deliveredAt;
         uint64 disputeResolvedAt;
+        uint64 disputedAt;
         uint64 deliveryTimeout;     
         uint64 disputeWindow;
         State state;
@@ -96,6 +98,7 @@ contract EscrowWithDispute {
     }
 
     constructor(address _arbitrator, uint256 _platformFeeBps, uint256 _initialDisputeStake) {
+        require(_arbitrator != address(0), "Invalid arbitrator address");
         owner = msg.sender;
         arbitrator = _arbitrator;
         require(_platformFeeBps < 10000, "Fee cannot be 100% or more");
@@ -136,6 +139,7 @@ contract EscrowWithDispute {
             createdAt: uint64(block.timestamp),
             deliveredAt: 0,
             disputeResolvedAt: 0,
+            disputedAt: 0,
             deliveryTimeout: _deliveryTimeout > 0 ? _deliveryTimeout : DEFAULT_DELIVERY_TIMEOUT,
             disputeWindow: _disputeWindow > 0 ? _disputeWindow : DEFAULT_DISPUTE_WINDOW,
             state: State.AWAITING_DELIVERY
@@ -220,6 +224,7 @@ contract EscrowWithDispute {
         require(block.timestamp <= tx_.deliveredAt + tx_.disputeWindow, "Dispute window expired");
 
         tx_.state = State.DISPUTED;
+        tx_.disputedAt = uint64(block.timestamp);
         tx_.disputeStake = uint96(msg.value);
         bytes32 reasonHash = keccak256(bytes(_reason));
         tx_.disputeReasonHash = reasonHash;
@@ -274,7 +279,9 @@ contract EscrowWithDispute {
     {
         Transaction storage tx_ = transactions[_transactionId];
         require(tx_.disputeResolvedAt == 0, "Dispute already resolved");
-        require(block.timestamp > tx_.createdAt + ARBITRATOR_TIMEOUT, "Arbitrator timeout not reached");
+        // The arbitrator gets the full timeout from the moment the dispute was raised,
+        // not from when the escrow was created.
+        require(block.timestamp > tx_.disputedAt + ARBITRATOR_TIMEOUT, "Arbitrator timeout not reached");
         
         tx_.state = State.RESOLVED;
         
